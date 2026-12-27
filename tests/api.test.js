@@ -54,16 +54,17 @@ test("account, catalog, cart and checkout regression checks", async () => {
     await a('/cart/update','PUT',{itemId:1,quantity:45});
     await a('/cart/add','POST',{itemId:1},409);
     await b('/cart/add','POST',{itemId:1},201);
-    const order = (await a('/orders','POST',undefined,201)).orderObj;
-    assert.equal(order.total,799*45);
-    assert.equal((await a('/cart')).cart.length,0);
-    assert.equal((await a('/products/1')).productObj.stock,0);
-    await b('/orders','POST',undefined,409);
+    // Direct unpaid POST /api/orders is intentionally disabled to prevent bypassing Razorpay.
+    await a('/orders','POST',undefined,400);
+    // Without Razorpay keys configured, checkout returns 503 and leaves cart and stock untouched.
+    await a('/orders/razorpay/create','POST',undefined,503);
+    assert.equal((await a('/cart')).cart.length,1);
+    assert.equal((await a('/products/1')).productObj.stock,45);
     assert.equal((await b('/cart')).cart.length,1);
-    await b('/orders/'+order.id,'GET',undefined,404);
-    assert.equal((await a('/orders/'+order.id)).order.items[0].quantity,45);
-    assert.equal((await a('/orders')).userOrders.length,1);
+    await a('/orders/999','GET',undefined,404);
+    assert.equal((await a('/orders')).userOrders.length,0);
     assert.equal((await b('/cart/remove/1','DELETE')).cart.length,0);
+    assert.equal((await a('/cart/remove/1','DELETE')).cart.length,0);
     await a('/orders','POST',undefined,400);
     await a('/auth/logout','POST');
     await a('/auth/me','GET',undefined,401);
@@ -190,13 +191,13 @@ test("admin role, product management, live cart sync and deleted product checks"
     assert.equal(syncedCart[0].stock, 3);
     assert.equal(syncedCart[0].available, true);
 
-    // Checkout uses updated live price (850 * 2 = 1700).
-    const order = (await user("/orders", "POST", undefined, 201)).orderObj;
-    assert.equal(order.total, 1700);
-    assert.equal((await anon(`/products/${created.id}`)).productObj.stock, 1);
+    // Direct unpaid checkout cannot bypass Razorpay even after live price updates.
+    await user("/orders", "POST", undefined, 400);
+    await user("/orders/razorpay/create", "POST", undefined, 503);
+    assert.equal((await user("/cart")).cart.length, 1);
+    assert.equal((await anon(`/products/${created.id}`)).productObj.stock, 3);
 
-    // Add again, then delete as admin: cart/checkout must handle cleanly without crashing.
-    await user("/cart/add", "POST", { itemId: created.id }, 201);
+    // Delete as admin: cart/checkout must handle cleanly without crashing.
     await adminClient(`/admin/products/${created.id}`, "DELETE");
     await anon(`/products/${created.id}`, "GET", undefined, 404);
 
@@ -206,7 +207,7 @@ test("admin role, product management, live cart sync and deleted product checks"
     assert.equal(cartAfterDelete[0].stock, 0);
 
     await user("/cart/update", "PUT", { itemId: created.id, quantity: 1 }, 409);
-    await user("/orders", "POST", undefined, 409);
+    await user("/orders/razorpay/create", "POST", undefined, 409);
     assert.equal((await user(`/cart/remove/${created.id}`, "DELETE")).cart.length, 0);
 
     // New product ID must NOT reuse deleted product ID #21.
@@ -406,6 +407,131 @@ test("chatbot validation, fallback search, live admin sync, system-role filterin
       }
     }
     assert.equal(hitRateLimit, true);
+  } finally {
+    if (server.exitCode === null && server.signalCode === null) {
+      const exited = once(server, "exit");
+      server.kill();
+      await exited;
+    }
+  }
+});
+
+test("razorpay checkout helpers, signature verification, idempotency, pending orders, and ownership", async () => {
+  const crypto = await import("node:crypto");
+  const { products } = await import("../data/products.js");
+  const { orders } = await import("../data/orders.js");
+  const {
+    validateCartAndSnapshot,
+    createPendingOrderRecord,
+    verifyRazorpaySignature,
+    commitPaidOrder,
+  } = await import("../routes/orders.js");
+
+  const secret = "test_razorpay_secret_only";
+  const sign = (orderId, paymentId) =>
+    crypto.createHmac("sha256", secret).update(`${orderId}|${paymentId}`).digest("hex");
+
+  // Timing-safe signature verification.
+  const validSig = sign("order_test_1", "pay_test_1");
+  assert.equal(verifyRazorpaySignature("order_test_1", "pay_test_1", validSig, secret), true);
+  assert.equal(verifyRazorpaySignature("order_test_1", "pay_test_1", "0".repeat(validSig.length), secret), false);
+  assert.equal(verifyRazorpaySignature("order_test_1", "pay_test_1", "short", secret), false);
+  assert.equal(verifyRazorpaySignature("order_test_1", "pay_test_2", validSig, secret), false);
+  assert.equal(verifyRazorpaySignature("", "pay_test_1", validSig, secret), false);
+
+  // Pending order creation uses live prices, converts to paise, and leaves stock & cart intact.
+  const target = products.find(p => p.id === 1);
+  const originalStock = target.stock;
+  const userObj = { id: 999, cart: [{ id: 1, name: "Stale Name", price: 1, quantity: 2 }] };
+
+  const snapshot = validateCartAndSnapshot(userObj.cart);
+  assert.equal(snapshot.error, undefined);
+  assert.equal(snapshot.items[0].name, target.name);
+  assert.equal(snapshot.total, target.price * 2);
+  assert.equal(snapshot.amountPaise, Math.round(target.price * 2 * 100));
+
+  const pending = createPendingOrderRecord(userObj.id, snapshot.items, snapshot.total, snapshot.amountPaise, "order_test_1");
+  assert.equal(pending.status, "pending");
+  assert.equal(target.stock, originalStock);
+  assert.equal(userObj.cart.length, 1);
+
+  // First valid payment verification commits order, decrements stock once, clears cart.
+  const firstCommit = commitPaidOrder(userObj, pending, "pay_test_1");
+  assert.equal(firstCommit.alreadyPaid, false);
+  assert.equal(pending.status, "paid");
+  assert.equal(pending.razorpayPaymentId, "pay_test_1");
+  assert.ok(pending.paidAt);
+  assert.equal(target.stock, originalStock - 2);
+  assert.equal(userObj.cart.length, 0);
+  const orderCountAfterPay = orders.length;
+
+  // Duplicate verification is idempotent: no double stock decrement and no duplicate order.
+  const secondCommit = commitPaidOrder(userObj, pending, "pay_test_1");
+  assert.equal(secondCommit.alreadyPaid, true);
+  assert.equal(target.stock, originalStock - 2);
+  assert.equal(orders.length, orderCountAfterPay);
+
+  // Different payment ID on an already-paid order is rejected with conflict.
+  const conflictCommit = commitPaidOrder(userObj, pending, "pay_test_other");
+  assert.equal(conflictCommit.conflict, true);
+  assert.equal(target.stock, originalStock - 2);
+
+  // Stock becoming unavailable after pending order creation leaves cart intact and marks order failed.
+  const user2 = { id: 1000, cart: [{ id: 1, name: target.name, price: target.price, quantity: 2 }] };
+  const snap2 = validateCartAndSnapshot(user2.cart);
+  const pending2 = createPendingOrderRecord(user2.id, snap2.items, snap2.total, snap2.amountPaise, "order_test_2");
+  target.stock = 1;
+  const stockFail = commitPaidOrder(user2, pending2, "pay_test_2");
+  assert.equal(stockFail.stockError, true);
+  assert.equal(pending2.status, "failed");
+  assert.equal(target.stock, 1);
+  assert.equal(user2.cart.length, 1);
+
+  // Restore stock for cleanliness.
+  target.stock = originalStock;
+
+  // HTTP endpoint checks for missing keys, invalid signature, and cart preservation (no real Razorpay call).
+  const port = 7200 + Math.floor(Math.random() * 1000);
+  const server = spawn(process.execPath, ["server.js"], {
+    env: { ...process.env, PORT: String(port), SESSION_SECRET: "test-secret", RAZORPAY_KEY_ID: "", RAZORPAY_KEY_SECRET: "" },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  try {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try { await fetch(`http://localhost:${port}/api/products`); break; }
+      catch { await new Promise(resolve => setTimeout(resolve, 100)); }
+    }
+    const client = () => {
+      let cookie = "";
+      return async (path, method = "GET", body, status = 200) => {
+        const response = await fetch(`http://localhost:${port}/api${path}`, {
+          method,
+          headers: { Cookie: cookie, "Content-Type": "application/json" },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        cookie = response.headers.get("set-cookie")?.split(";")[0] || cookie;
+        const result = await response.json();
+        assert.equal(response.status, status, `${method} ${path}: ${JSON.stringify(result)}`);
+        return result;
+      };
+    };
+
+    const cartHtml = await (await fetch(`http://localhost:${port}/cart`)).text();
+    assert.ok(cartHtml.includes("https://checkout.razorpay.com/v1/checkout.js"));
+
+    const userA = client();
+    await userA("/auth/login", "POST", { email: "user@buykaro.demo", password: "user123" });
+    await userA("/cart/add", "POST", { itemId: 1 }, 201);
+    await userA("/orders", "POST", undefined, 400);
+    await userA("/orders/razorpay/create", "POST", undefined, 503);
+    await userA("/orders/razorpay/verify", "POST", {}, 400);
+    await userA("/orders/razorpay/verify", "POST", {
+      razorpay_order_id: "order_missing",
+      razorpay_payment_id: "pay_missing",
+      razorpay_signature: "bad",
+    }, 404);
+    await userA("/orders/razorpay/failed", "POST", { razorpay_order_id: "order_missing" }, 404);
+    assert.equal((await userA("/cart")).cart.length, 1);
   } finally {
     if (server.exitCode === null && server.signalCode === null) {
       const exited = once(server, "exit");

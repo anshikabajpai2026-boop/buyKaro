@@ -12,7 +12,8 @@ A full-stack e-commerce web application built to understand backend architecture
 - Product browsing with category filters, sorting, and search
 - Pagination for product listings
 - Shopping cart — add, update, remove items
-- Order placement and order history
+- Razorpay test checkout with pending order creation and server-side HMAC signature verification
+- Order history with payment status (`paid`, `pending`, `failed`)
 - Admin role and `/admin` panel to add, edit, and delete catalog products
 - AI shopping assistant chatbot (`/api/chat`) powered by OpenRouter with deterministic fallback search
 - Responsive design with dark mode
@@ -21,6 +22,8 @@ A full-stack e-commerce web application built to understand backend architecture
 
 - **Backend:** Node.js, Express.js
 - **Auth:** express-session, bcrypt
+- **Payments:** Razorpay (test mode, official `razorpay` SDK + server-side HMAC-SHA256 verification)
+- **Chatbot:** OpenRouter via Node built-in `fetch` (with deterministic catalog fallback)
 - **Frontend:** Vanilla JavaScript, HTML, CSS
 - **Deployment:** Render (CI/CD from GitHub)
 - **Environment config:** dotenv
@@ -47,9 +50,13 @@ A full-stack e-commerce web application built to understand backend architecture
 - `PUT /cart/:id` — update item quantity
 - `DELETE /cart/:id` — remove item from cart
 
-**Orders**
-- `POST /orders` — place an order from current cart
-- `GET /orders` — view order history
+**Orders & Razorpay Checkout**
+- `POST /api/orders/razorpay/create` — validate cart & live stock, compute total in paise, create Razorpay test order, and save a `pending` order (without decrementing stock or clearing cart)
+- `POST /api/orders/razorpay/verify` — verify `razorpay_signature` with `RAZORPAY_KEY_SECRET` (`crypto.timingSafeEqual`), re-check stock, mark order `paid`, decrement stock, and clear cart (idempotent)
+- `POST /api/orders/razorpay/failed` — record a failed/cancelled attempt on a `pending` order while leaving cart intact
+- `POST /api/orders` — returns `400` (direct unpaid checkout is disabled so payment verification cannot be bypassed)
+- `GET /api/orders` — view current user's order history and payment statuses
+- `GET /api/orders/:id` — view a single order owned by the current user
 
 **Admin** *(requires logged-in user with `role: "admin"`)*
 - `GET /api/admin/products` — list all products

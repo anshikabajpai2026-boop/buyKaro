@@ -1946,6 +1946,63 @@ button:disabled, button:disabled:hover {
   }
 }
 
+/* =========================================================
+   Order payment status badges
+========================================================= */
+
+.order-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.order-card-head h3 {
+  margin-bottom: 0;
+}
+
+.order-status-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.order-status-badge.status-paid {
+  background: var(--mint-light);
+  color: var(--primary-dark);
+}
+
+.order-status-badge.status-pending {
+  background: var(--accent-light);
+  color: var(--text);
+}
+
+.order-status-badge.status-failed {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.order-meta {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.order-meta code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  background: var(--surface-alt);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.order-meta-error {
+  color: var(--danger-text);
+}
+
 @media (max-width: 768px) {
   .admin-form-grid {
     grid-template-columns: 1fr;
