@@ -14,6 +14,7 @@ A full-stack e-commerce web application built to understand backend architecture
 - Shopping cart — add, update, remove items
 - Order placement and order history
 - Admin role and `/admin` panel to add, edit, and delete catalog products
+- AI shopping assistant chatbot (`/api/chat`) powered by OpenRouter with deterministic fallback search
 - Responsive design with dark mode
 
 ## Tech Stack
@@ -55,6 +56,9 @@ A full-stack e-commerce web application built to understand backend architecture
 - `POST /api/admin/products` — create a new product
 - `PUT /api/admin/products/:id` — update product details, price, stock, or image URL
 - `DELETE /api/admin/products/:id` — delete a product
+
+**Chatbot**
+- `POST /api/chat` — shopping assistant endpoint (`{ message, history }`) returning `{ ok, reply, products }`. Uses `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` from `.env` when configured, and falls back deterministically to matching in-memory products when missing or unavailable.
 
 ## Setup Locally
 

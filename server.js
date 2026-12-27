@@ -9,6 +9,7 @@ import authRoutes from "./routes/auth.js";
 import cartRoutes from "./routes/cart.js";
 import orderRoutes from "./routes/orders.js";
 import adminRoutes from "./routes/admin.js";
+import chatRoutes from "./routes/chat.js";
 
 import dotenv from "dotenv";
 dotenv.config();
@@ -56,6 +57,9 @@ app.use("/api/orders", orderRoutes);
 
 //5. admin routes (requires logged-in admin session)
 app.use("/api/admin", adminRoutes);
+
+//6. shopping assistant chatbot route
+app.use("/api/chat", chatRoutes);
 
 // Phase 5 — Backend: Error Handling
 
