@@ -2003,6 +2003,237 @@ button:disabled, button:disabled:hover {
   color: var(--danger-text);
 }
 
+/* =========================================================
+   Responsive polish (Phase 4)
+========================================================= */
+
+/* Keep sticky navbar intact while preventing accidental horizontal scroll. */
+html,
+body {
+  overflow-x: clip;
+}
+
+/* Align order status badge and detail button cleanly on one row on desktop. */
+.order-card-head {
+  justify-content: space-between;
+}
+
+.order-card-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.order-card-head .order-detail-btn {
+  float: none;
+  margin-bottom: 0;
+  min-height: 40px;
+}
+
+/* Comfortable wrapping for demo credentials on narrow screens. */
+.demo-credentials code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* Slightly tighter admin table cell padding so 6 columns fit comfortably on laptops. */
+#admin-products-table th,
+#admin-products-table td {
+  padding: 14px 12px;
+  vertical-align: middle;
+}
+
+.admin-row-actions button {
+  min-height: 40px;
+}
+
+/* Let clicks pass through empty space around the floating chatbot pill/panel. */
+.chatbot-widget {
+  pointer-events: none;
+}
+
+.chatbot-toggle,
+.chatbot-panel {
+  pointer-events: auto;
+}
+
+.chatbot-close-btn {
+  min-width: 38px;
+  min-height: 38px;
+  width: 38px;
+  height: 38px;
+}
+
+/* Ensure admin table switches to readable stacked cards before columns squeeze. */
+@media (max-width: 860px) {
+  #admin-products-table,
+  #admin-products-table thead,
+  #admin-products-table tbody,
+  #admin-products-table th,
+  #admin-products-table td,
+  #admin-products-table tr {
+    display: block;
+  }
+
+  #admin-products-table {
+    background: transparent;
+    border: 0;
+  }
+
+  #admin-products-table thead {
+    display: none;
+  }
+
+  #admin-products-table tbody tr {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+
+  #admin-products-table tbody td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    border: none;
+    padding: 8px 0;
+    overflow-wrap: anywhere;
+  }
+
+  #admin-products-table tbody td::before {
+    content: attr(data-label);
+    width: auto;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  #admin-products-table tbody td[data-label="Product"] .admin-product-cell {
+    width: 100%;
+  }
+
+  #admin-products-table tbody td[data-label="Actions"] .admin-row-actions {
+    width: 100%;
+  }
+
+  #admin-products-table tbody td[data-label="Actions"] .admin-row-actions button {
+    flex: 1 1 0;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Better mobile cart card layout so long names and notes never collide with labels. */
+  main table:not(#admin-products-table) tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  main table:not(#admin-products-table) tbody td::before {
+    width: auto;
+    flex-shrink: 0;
+  }
+
+  main table:not(#admin-products-table) tbody td[data-label="Product"] {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  main table:not(#admin-products-table) tbody td[data-label=""] {
+    justify-content: flex-end;
+  }
+
+  main table:not(#admin-products-table) tbody td[data-label=""]::before {
+    display: none;
+  }
+
+  .admin-form-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-form-actions button {
+    width: 100%;
+    min-height: 46px;
+  }
+
+  .admin-cancel-btn,
+  #admin-cancel-btn {
+    min-height: 44px;
+  }
+
+  .order-card-head .order-detail-btn {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .auth-form button {
+    min-height: 46px;
+  }
+
+  .product-card button {
+    min-height: 44px;
+  }
+
+  .chatbot-close-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 600px) {
+  .chatbot-widget {
+    gap: 8px;
+  }
+
+  .chatbot-panel {
+    height: min(74dvh, calc(100dvh - 96px));
+  }
+
+  .chatbot-header {
+    padding: 12px 14px;
+  }
+
+  .chatbot-form {
+    padding: 10px;
+  }
+}
+
+@media (max-width: 400px) {
+  .controls-main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .controls-main .advanced-filter-wrap {
+    grid-column: 1 / -1;
+  }
+
+  .controls-main .filter-toggle-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .navbar .logo {
+    font-size: 20px;
+  }
+
+  .admin-thumb {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 @media (max-width: 768px) {
   .admin-form-grid {
     grid-template-columns: 1fr;

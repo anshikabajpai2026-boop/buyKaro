@@ -41,10 +41,12 @@ async function loadOrders() {
         return `
     <div class="order-card">
       <div class="order-card-head">
-        <h3>Order #${Number(order.id)}</h3>
-        <span class="order-status-badge status-${statusKey}">${escapeHtml(statusLabel)}</span>
+        <div class="order-card-title">
+          <h3>Order #${Number(order.id)}</h3>
+          <span class="order-status-badge status-${statusKey}">${escapeHtml(statusLabel)}</span>
+        </div>
+        <button class="order-detail-btn btn-secondary" data-id="${Number(order.id)}">View order details ↗</button>
       </div>
-      <button class="order-detail-btn btn-secondary" data-id="${Number(order.id)}">View order details ↗</button>
       <p>Total: ₹${escapeHtml(order.total)}</p>
       ${paymentMeta}
       <ul>
