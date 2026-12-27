@@ -1,5 +1,6 @@
 import { showToast } from "./toast.js";
 import { apiRequest } from "./api.js";
+import { escapeHtml } from "./escape.js";
 
 async function loadOrders() {
   const res = await apiRequest("/orders");
@@ -24,13 +25,13 @@ async function loadOrders() {
     .map(
       (order) => `
     <div class="order-card">
-      <h3>Order #${order.id}</h3><button class="order-detail-btn btn-secondary" data-id="${order.id}">View order details ↗</button>
-      <p>Total: ₹${order.total}</p>
+      <h3>Order #${Number(order.id)}</h3><button class="order-detail-btn btn-secondary" data-id="${Number(order.id)}">View order details ↗</button>
+      <p>Total: ₹${escapeHtml(order.total)}</p>
       <ul>
         ${order.items
           .map(
             (item) =>
-              `<li>${item.name} x ${item.quantity} — ₹${item.price * item.quantity}</li>`,
+              `<li>${escapeHtml(item.name)} x ${Number(item.quantity)} — ₹${escapeHtml(item.price * item.quantity)}</li>`,
           )
           .join("")}
       </ul>

@@ -10,8 +10,11 @@ router.post("/", (req, res) => {
   // Validate every item before changing any stock. No awaits between validation and commit.
   for (const item of cart) {
     const product = products.find(p => p.id === item.id);
-    if (!product || !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > product.stock) {
-      return res.status(409).json({ ok: false, message: `${item.name} is no longer available in that quantity. Please update your cart.` });
+    if (!product) {
+      return res.status(409).json({ ok: false, message: `${item.name} is no longer available. Please remove it from your cart.` });
+    }
+    if (!Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > product.stock) {
+      return res.status(409).json({ ok: false, message: `${product.name} is no longer available in that quantity. Please update your cart.` });
     }
   }
   const items = cart.map(item => ({ ...products.find(p => p.id === item.id), quantity: item.quantity }));

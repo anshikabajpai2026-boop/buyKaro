@@ -5,6 +5,7 @@ let users = [{
   id: 1,
   email: "admin",
   password: await bcrypt.hash("password", 10),
+  role: "admin",
   cart: [],
 }];
 let idCount = 2;
@@ -30,6 +31,7 @@ export { users, idCount };
 //     id: Number,
 //     email: String,
 //     password: String, // bcrypt hash
+//     role: "admin" | "user",
 //     cart: [
 //       {
 //         id: Number,

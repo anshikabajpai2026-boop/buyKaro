@@ -13,6 +13,7 @@ A full-stack e-commerce web application built to understand backend architecture
 - Pagination for product listings
 - Shopping cart — add, update, remove items
 - Order placement and order history
+- Admin role and `/admin` panel to add, edit, and delete catalog products
 - Responsive design with dark mode
 
 ## Tech Stack
@@ -49,6 +50,12 @@ A full-stack e-commerce web application built to understand backend architecture
 - `POST /orders` — place an order from current cart
 - `GET /orders` — view order history
 
+**Admin** *(requires logged-in user with `role: "admin"`)*
+- `GET /api/admin/products` — list all products
+- `POST /api/admin/products` — create a new product
+- `PUT /api/admin/products/:id` — update product details, price, stock, or image URL
+- `DELETE /api/admin/products/:id` — delete a product
+
 ## Setup Locally
 
 ```bash
@@ -82,4 +89,6 @@ Built by [Ansh Kumar Vishwakarma](https://github.com/itisansh)
 
 ### Demo login
 
-Use **admin** as the username and **password** as the password. The login fields are prefilled for convenience. This shared demo account uses the same cart and order flows as other accounts. All in-memory accounts, carts, and orders reset when the server restarts.
+Use **admin** as the username and **password** as the password. The login fields are prefilled for convenience. This shared demo account has the `admin` role (so it can access `/admin`) and uses the same cart and order flows as other accounts. All in-memory accounts, products, admin changes, carts, and orders reset when the server restarts.
+
+> **Security note:** Because products and users are stored in memory, admin changes reset on server restart. Before any real deployment, replace the in-memory store with a database and change or remove the public demo `admin` / `password` account.

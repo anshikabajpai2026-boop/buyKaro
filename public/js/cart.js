@@ -1,5 +1,6 @@
 import { apiRequest } from "./api.js";
 import { showToast } from "./toast.js";
+import { escapeHtml } from "./escape.js";
 
 async function loadCart() {
   const res = await apiRequest("/cart");
@@ -13,8 +14,9 @@ async function loadCart() {
   }
 
   if (!res.ok) { showToast(res.message || "Could not load your cart.", "error"); return; }
-  document.getElementById("checkout-btn").disabled = !res.cart?.length;
+  const checkoutBtn = document.getElementById("checkout-btn");
   if (!res.cart || res.cart.length === 0) {
+    checkoutBtn.disabled = true;
     tbody.innerHTML = "";
     emptyMsg.style.display = "flex";
     totalSpan.textContent = "0";
@@ -24,26 +26,39 @@ async function loadCart() {
   emptyMsg.style.display = "none";
 
   let total = 0;
+  let hasIssues = false;
   tbody.innerHTML = res.cart
     .map((item) => {
-      const subtotal = item.price * item.quantity;
-      total += subtotal;
+      const isUnavailable = item.available === false;
+      const isOutOfStock = !isUnavailable && item.stock === 0;
+      const exceedsStock = !isUnavailable && item.stock > 0 && item.quantity > item.stock;
+      if (isUnavailable || isOutOfStock || exceedsStock) hasIssues = true;
+
+      const subtotal = isUnavailable ? 0 : item.price * item.quantity;
+      if (!isUnavailable) total += subtotal;
+
+      let statusNote = "";
+      if (isUnavailable) statusNote = `<span class="cart-item-note">Unavailable — removed from store</span>`;
+      else if (isOutOfStock) statusNote = `<span class="cart-item-note">Out of stock</span>`;
+      else if (exceedsStock) statusNote = `<span class="cart-item-note">Only ${Number(item.stock)} left in stock</span>`;
+
       return `
-      <tr>
-        <td data-label="Product">${item.name}</td>
-        <td data-label="Price">₹${item.price}</td>
+      <tr class="${isUnavailable ? "cart-row-unavailable" : ""}">
+        <td data-label="Product">${escapeHtml(item.name)}${statusNote}</td>
+        <td data-label="Price">${isUnavailable ? "—" : `₹${escapeHtml(item.price)}`}</td>
         <td data-label="Quantity">
-          <input type="number" class="qty-input" data-id="${item.id}"
-                 value="${item.quantity}" min="1" max="${item.stock}">
+          <input type="number" class="qty-input" data-id="${Number(item.id)}"
+                 value="${Number(item.quantity)}" min="1" max="${Math.max(1, Number(item.stock) || 1)}" ${isUnavailable || isOutOfStock ? "disabled" : ""}>
         </td>
-        <td data-label="Subtotal">₹${subtotal}</td>
-        <td data-label=""><button class="remove-btn" data-id="${item.id}">Remove</button></td>
+        <td data-label="Subtotal">${isUnavailable ? "Unavailable" : `₹${subtotal}`}</td>
+        <td data-label=""><button class="remove-btn" data-id="${Number(item.id)}">Remove</button></td>
       </tr>
     `;
     })
     .join("");
 
   totalSpan.textContent = total;
+  checkoutBtn.disabled = hasIssues;
 
   document.querySelectorAll(".qty-input").forEach((input) => {
     input.addEventListener("change", () =>

@@ -77,3 +77,152 @@ test("account, catalog, cart and checkout regression checks", async () => {
     }
   }
 });
+
+test("admin role, product management, live cart sync and deleted product checks", async () => {
+  const port = 4200 + Math.floor(Math.random() * 1000);
+  const server = spawn(process.execPath, ["server.js"], { env: { ...process.env, PORT: String(port), SESSION_SECRET: "test-secret" }, stdio: ["ignore", "pipe", "inherit"] });
+  try {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try { await fetch(`http://localhost:${port}/api/products`); break; }
+      catch { await new Promise(resolve => setTimeout(resolve, 100)); }
+    }
+    const client = () => {
+      let cookie = "";
+      return async (path, method = "GET", body, status = 200) => {
+        const response = await fetch(`http://localhost:${port}/api${path}`, { method, headers: { Cookie: cookie, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+        cookie = response.headers.get("set-cookie")?.split(";")[0] || cookie;
+        const result = await response.json();
+        assert.equal(response.status, status, `${method} ${path}: ${JSON.stringify(result)}`);
+        return result;
+      };
+    };
+
+    const adminPage = await fetch(`http://localhost:${port}/admin`);
+    assert.equal(adminPage.status, 200);
+    assert.match(adminPage.headers.get("content-type"), /text\/html/);
+
+    const oldAdminPage = await fetch(`http://localhost:${port}/admin.html`, { redirect: "manual" });
+    assert.equal(oldAdminPage.status, 302);
+    assert.equal(oldAdminPage.headers.get("location"), "/admin");
+
+    const anon = client(), user = client(), adminClient = client();
+
+    // Logged-out users receive 401 on admin APIs.
+    await anon("/admin/products", "GET", undefined, 401);
+    await anon("/admin/products", "POST", { name: "Test", category: "Home", price: 100, stock: 2, image: "https://example.com/a.jpg" }, 401);
+
+    // Client-supplied role during signup must be ignored.
+    await user("/auth/signup", "POST", { email: "shopper@example.com", password: "secret", role: "admin" }, 201);
+    await user("/auth/login", "POST", { email: "shopper@example.com", password: "secret" });
+    assert.equal((await user("/auth/me")).userWithoutPassword.role, "user");
+
+    // Normal users receive 403 on all admin APIs.
+    await user("/admin/products", "GET", undefined, 403);
+    await user("/admin/products", "POST", { name: "Hack", category: "Home", price: 10, stock: 1, image: "https://example.com/h.jpg" }, 403);
+    await user("/admin/products/1", "PUT", { price: 1 }, 403);
+    await user("/admin/products/1", "DELETE", undefined, 403);
+
+    // Seeded demo account has admin role.
+    await adminClient("/auth/login", "POST", { email: "admin", password: "password" });
+    assert.equal((await adminClient("/auth/me")).userWithoutPassword.role, "admin");
+    assert.equal((await adminClient("/admin/products")).products.length, 20);
+
+    // Validate product inputs strictly.
+    for (const invalid of [
+      { name: " ", category: "Home", price: 100, stock: 5, image: "https://example.com/a.jpg" },
+      { name: "Lamp", category: "", price: 100, stock: 5, image: "https://example.com/a.jpg" },
+      { name: "Lamp", category: "Home", price: 0, stock: 5, image: "https://example.com/a.jpg" },
+      { name: "Lamp", category: "Home", price: -10, stock: 5, image: "https://example.com/a.jpg" },
+      { name: "Lamp", category: "Home", price: "", stock: 5, image: "https://example.com/a.jpg" },
+      { name: "Lamp", category: "Home", price: "abc", stock: 5, image: "https://example.com/a.jpg" },
+      { name: "Lamp", category: "Home", price: 100, stock: -1, image: "https://example.com/a.jpg" },
+      { name: "Lamp", category: "Home", price: 100, stock: 1.5, image: "https://example.com/a.jpg" },
+      { name: "Lamp", category: "Home", price: 100, stock: "", image: "https://example.com/a.jpg" },
+      { name: "Lamp", category: "Home", price: 100, stock: 5, image: "javascript:alert(1)" },
+      { name: "Lamp", category: "Home", price: 100, stock: 5, image: "data:text/html,<script>alert(1)</script>" },
+      { name: "Lamp", category: "Home", price: 100, stock: 5, image: "not-a-url" },
+    ]) {
+      await adminClient("/admin/products", "POST", invalid, 400);
+    }
+
+    // Create product #21 with exact product fields.
+    const created = (await adminClient("/admin/products", "POST", {
+      name: "  Ceramic Planter  ",
+      category: "  Home  ",
+      price: 699,
+      stock: 4,
+      image: "https://example.com/planter.jpg",
+    }, 201)).product;
+    assert.deepEqual(Object.keys(created).sort(), ["category", "createdAt", "id", "image", "name", "price", "stock"]);
+    assert.equal(created.id, 21);
+    assert.equal(created.name, "Ceramic Planter");
+    assert.equal(created.category, "Home");
+
+    // Malformed / missing IDs return 404.
+    await adminClient("/admin/products/21bad", "PUT", { price: 500 }, 404);
+    await adminClient("/admin/products/999", "DELETE", undefined, 404);
+
+    // Add to user's cart, then update price/stock as admin and verify live sync.
+    await user("/cart/add", "POST", { itemId: created.id }, 201);
+    await user("/cart/update", "PUT", { itemId: created.id, quantity: 2 });
+
+    const updated = (await adminClient(`/admin/products/${created.id}`, "PUT", {
+      name: "Stone Planter",
+      category: "Home Decor",
+      price: 850,
+      stock: 3,
+      image: "https://example.com/stone-planter.jpg",
+    })).product;
+    assert.equal(updated.id, created.id);
+    assert.equal(updated.createdAt, created.createdAt);
+    assert.equal(updated.price, 850);
+    assert.equal(updated.stock, 3);
+
+    const detail = (await anon(`/products/${created.id}`)).productObj;
+    assert.equal(detail.name, "Stone Planter");
+    assert.equal(detail.price, 850);
+    assert.equal(detail.stock, 3);
+
+    const syncedCart = (await user("/cart")).cart;
+    assert.equal(syncedCart.length, 1);
+    assert.equal(syncedCart[0].name, "Stone Planter");
+    assert.equal(syncedCart[0].price, 850);
+    assert.equal(syncedCart[0].stock, 3);
+    assert.equal(syncedCart[0].available, true);
+
+    // Checkout uses updated live price (850 * 2 = 1700).
+    const order = (await user("/orders", "POST", undefined, 201)).orderObj;
+    assert.equal(order.total, 1700);
+    assert.equal((await anon(`/products/${created.id}`)).productObj.stock, 1);
+
+    // Add again, then delete as admin: cart/checkout must handle cleanly without crashing.
+    await user("/cart/add", "POST", { itemId: created.id }, 201);
+    await adminClient(`/admin/products/${created.id}`, "DELETE");
+    await anon(`/products/${created.id}`, "GET", undefined, 404);
+
+    const cartAfterDelete = (await user("/cart")).cart;
+    assert.equal(cartAfterDelete.length, 1);
+    assert.equal(cartAfterDelete[0].available, false);
+    assert.equal(cartAfterDelete[0].stock, 0);
+
+    await user("/cart/update", "PUT", { itemId: created.id, quantity: 1 }, 409);
+    await user("/orders", "POST", undefined, 409);
+    assert.equal((await user(`/cart/remove/${created.id}`, "DELETE")).cart.length, 0);
+
+    // New product ID must NOT reuse deleted product ID #21.
+    const nextCreated = (await adminClient("/admin/products", "POST", {
+      name: "Brass Tray",
+      category: "Home",
+      price: 1200,
+      stock: 5,
+      image: "https://example.com/tray.jpg",
+    }, 201)).product;
+    assert.equal(nextCreated.id, 22);
+  } finally {
+    if (server.exitCode === null && server.signalCode === null) {
+      const exited = once(server, 'exit');
+      server.kill();
+      await exited;
+    }
+  }
+});
