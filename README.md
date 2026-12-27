@@ -87,8 +87,13 @@ Visit `http://localhost:3000`
 
 Built by [Ansh Kumar Vishwakarma](https://github.com/itisansh)
 
-### Demo login
+### Demo logins
 
-Use **admin** as the username and **password** as the password. The login fields are prefilled for convenience. This shared demo account has the `admin` role (so it can access `/admin`) and uses the same cart and order flows as other accounts. All in-memory accounts, products, admin changes, carts, and orders reset when the server restarts.
+Two demo accounts are seeded automatically on every server start (with bcrypt password hashes):
 
-> **Security note:** Because products and users are stored in memory, admin changes reset on server restart. Before any real deployment, replace the in-memory store with a database and change or remove the public demo `admin` / `password` account.
+- **Admin:** username `admin` / password `password` (`role: "admin"`, access to `/admin`)
+- **Normal user:** email `user@buykaro.demo` / password `user123` (`role: "user"`, shop/cart/orders only)
+
+You can also sign up with a new unique email on `/signup`. Because all data is stored in memory, custom signup accounts, admin edits, carts, and orders reset when the server restarts, while the two seeded demo accounts return automatically.
+
+> **Security note:** These demo credentials are for local/college demonstration only. Before any real deployment, replace the in-memory store with a database and remove or change both demo accounts.

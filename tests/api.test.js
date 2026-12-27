@@ -226,3 +226,87 @@ test("admin role, product management, live cart sync and deleted product checks"
     }
   }
 });
+
+test("seeded demo accounts work across restarts with unique IDs and role enforcement", async () => {
+  const startServer = async () => {
+    const port = 5200 + Math.floor(Math.random() * 1000);
+    const server = spawn(process.execPath, ["server.js"], { env: { ...process.env, PORT: String(port), SESSION_SECRET: "test-secret" }, stdio: ["ignore", "pipe", "inherit"] });
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try { await fetch(`http://localhost:${port}/api/products`); break; }
+      catch { await new Promise(resolve => setTimeout(resolve, 100)); }
+    }
+    const client = () => {
+      let cookie = "";
+      return async (path, method = "GET", body, status = 200) => {
+        const response = await fetch(`http://localhost:${port}/api${path}`, { method, headers: { Cookie: cookie, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+        cookie = response.headers.get("set-cookie")?.split(";")[0] || cookie;
+        const result = await response.json();
+        assert.equal(response.status, status, `${method} ${path}: ${JSON.stringify(result)}`);
+        return result;
+      };
+    };
+    const stop = async () => {
+      if (server.exitCode === null && server.signalCode === null) {
+        const exited = once(server, "exit");
+        server.kill();
+        await exited;
+      }
+    };
+    return { port, client, stop };
+  };
+
+  // First server boot: test both seeded accounts, duplicate signup, wrong password, new signup + relogin.
+  const first = await startServer();
+  try {
+    const admin = first.client(), demoUser = first.client(), freshUser = first.client();
+
+    await admin("/auth/login", "POST", { email: "admin", password: "password" });
+    const adminMe = (await admin("/auth/me")).userWithoutPassword;
+    assert.equal(adminMe.id, 1);
+    assert.equal(adminMe.role, "admin");
+    assert.equal(adminMe.password, undefined);
+    await admin("/admin/products", "GET", undefined, 200);
+
+    await demoUser("/auth/login", "POST", { email: "user@buykaro.demo", password: "wrong" }, 401);
+    await demoUser("/auth/signup", "POST", { email: "user@buykaro.demo", password: "user123" }, 409);
+    await demoUser("/auth/login", "POST", { email: "  USER@buykaro.demo ", password: "user123" });
+    const demoMe = (await demoUser("/auth/me")).userWithoutPassword;
+    assert.equal(demoMe.id, 2);
+    assert.equal(demoMe.role, "user");
+    assert.equal(demoMe.password, undefined);
+    await demoUser("/cart", "GET", undefined, 200);
+    await demoUser("/orders", "GET", undefined, 200);
+    await demoUser("/admin/products", "GET", undefined, 403);
+
+    await freshUser("/auth/signup", "POST", { email: "fresh.student@example.com", password: "myStrongPassword1", role: "admin" }, 201);
+    await freshUser("/auth/signup", "POST", { email: "fresh.student@example.com", password: "myStrongPassword1" }, 409);
+    await freshUser("/auth/login", "POST", { email: "fresh.student@example.com", password: "myStrongPassword1" });
+    const freshMe = (await freshUser("/auth/me")).userWithoutPassword;
+    assert.equal(freshMe.id, 3);
+    assert.equal(freshMe.role, "user");
+    await freshUser("/admin/products", "GET", undefined, 403);
+    await freshUser("/auth/logout", "POST");
+    await freshUser("/auth/login", "POST", { email: "fresh.student@example.com", password: "myStrongPassword1" });
+    assert.equal((await freshUser("/auth/me")).userWithoutPassword.id, 3);
+
+    const loginHtml = await (await fetch(`http://localhost:${first.port}/login`)).text();
+    assert.ok(loginHtml.includes("user@buykaro.demo") && loginHtml.includes("user123"));
+    assert.ok(!loginHtml.includes('value="admin"') && !loginHtml.includes('value="password"'));
+  } finally {
+    await first.stop();
+  }
+
+  // Second server boot (simulating restart): seeded demos work immediately, custom signup resets.
+  const second = await startServer();
+  try {
+    const admin = second.client(), demoUser = second.client(), freshUser = second.client();
+    await admin("/auth/login", "POST", { email: "admin", password: "password" });
+    assert.equal((await admin("/auth/me")).userWithoutPassword.role, "admin");
+    await demoUser("/auth/login", "POST", { email: "user@buykaro.demo", password: "user123" });
+    assert.equal((await demoUser("/auth/me")).userWithoutPassword.role, "user");
+    await demoUser("/admin/products", "GET", undefined, 403);
+    await freshUser("/auth/login", "POST", { email: "fresh.student@example.com", password: "myStrongPassword1" }, 401);
+  } finally {
+    await second.stop();
+  }
+});
